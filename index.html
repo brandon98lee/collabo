@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>협업 역량 진단 (Collaboration Diagnosis)</title>
+    
+    <!-- CSS 라이브러리 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdn.jsdelivr.net/npm/remixicon@3.5.0/fonts/remixicon.css" rel="stylesheet">
+    
+    <!-- React & Babel 라이브러리 -->
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <!-- PDF 저장 라이브러리 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+
+    <style>
+        @import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/static/pretendard.css');
+        
+        body { 
+            font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; 
+            background-color: #f8fafc; /* Tailwind slate-50 */
+            color: #0f172a;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        /* 데스크톱 환경에서 모바일 뷰처럼 보이게 하는 래퍼 */
+        .app-wrapper {
+            width: 100%;
+            min-height: 100dvh;
+            margin: 0 auto;
+            background: white;
+            position: relative;
+            overflow-x: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+
+        @media (min-width: 640px) {
+            .app-wrapper {
+                max-width: 480px;
+                min-height: 850px;
+                height: 100vh;
+                margin-top: 2rem;
+                margin-bottom: 2rem;
+                border-radius: 2rem;
+                box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
+                border: 8px solid #1e293b; /* 스마트폰 베젤 느낌 */
+                overflow: hidden;
+            }
+        }
+
+        .hide-scrollbar::-webkit-scrollbar { display: none; }
+        .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+        
+        /* 은은한 배경 도형 애니메이션 */
+        @keyframes pulse-slow {
+            0%, 100% { opacity: 0.5; transform: scale(1); }
+            50% { opacity: 0.8; transform: scale(1.05); }
+        }
+        .bg-shape {
+            animation: pulse-slow 8s infinite ease-in-out;
+        }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef } = React;
+
+        // 4가지 카테고리별 5문항 (총 20문항)
+        const QUESTIONS = [
+            // A. 소통 및 경청
+            { id: 1, cat: 'A', text: "나는 회의 중 다른 사람의 의견이 나와 달라도, 중간에 말을 끊지 않고 끝까지 경청한다." },
+            { id: 2, cat: 'A', text: "나의 업무 요청이나 진행 상황을 동료들이 이해하기 쉽게 명확하고 간결하게 전달한다." },
+            { id: 3, cat: 'A', text: "대화 중 내가 이해한 내용이 맞는지 질문이나 요약을 통해 상대방에게 다시 확인하는 편이다." },
+            { id: 4, cat: 'A', text: "동료에게 부정적인 피드백이나 거절을 해야 할 때도, 감정이 상하지 않도록 신중하게 표현한다." },
+            { id: 5, cat: 'A', text: "타 부서나 다른 직무의 동료가 사용하는 전문 용어나 업무 방식을 이해하려고 노력한다." },
+            // B. 상호 존중 및 신뢰
+            { id: 6, cat: 'B', text: "나는 동료의 실수나 실패에 대해 비난하기보다, 원인을 찾고 개선 방향을 함께 고민한다." },
+            { id: 7, cat: 'B', text: "팀 내에서 직급이나 나이에 상관없이 모든 구성원의 의견이 가치 있다고 생각하고 존중한다." },
+            { id: 8, cat: 'B', text: "동료가 업무적으로 도움을 요청했을 때, 내 일처럼 기꺼이 도와주려고 노력한다." },
+            { id: 9, cat: 'B', text: "다른 사람의 아이디어나 성과를 가로채지 않고, 그들의 기여를 공개적으로 인정하고 칭찬한다." },
+            { id: 10, cat: 'B', text: "나는 동료들이 내 앞에서는 눈치 보지 않고 자유롭게 의견을 낼 수 있도록 편안한 분위기를 조성한다." },
+            // C. 목표 공유 및 책임감
+            { id: 11, cat: 'C', text: "나는 내 개인의 단기적인 실적보다, 팀 전체의 공동 목표 달성을 우선시할 때가 많다." },
+            { id: 12, cat: 'C', text: "팀의 목표가 변경되거나 새로운 프로젝트가 시작될 때, 나의 역할과 책임(R&R)을 명확히 파악한다." },
+            { id: 13, cat: 'C', text: "내 업무의 결과물이 다음 단계의 업무를 담당하는 동료에게 어떤 영향을 미치는지 고려하며 일한다." },
+            { id: 14, cat: 'C', text: "기한 내에 내게 할당된 업무를 완수하기 위해 최선을 다하며, 지연될 위험이 있으면 즉시 공유한다." },
+            { id: 15, cat: 'C', text: "팀의 목표 달성을 위해 내 역할 범위를 조금 벗어나는 일이더라도 자발적으로 나서는 편이다." },
+            // D. 갈등 관리 및 문제 해결
+            { id: 16, cat: 'D', text: "업무상 갈등이 발생했을 때, 나는 감정적으로 대립하기보다 객관적인 사실과 데이터를 바탕으로 대화한다." },
+            { id: 17, cat: 'D', text: "나와 의견이 크게 대립하는 동료와도 공동의 목표를 위해 기꺼이 타협점을 찾으려 노력한다." },
+            { id: 18, cat: 'D', text: "문제가 발생했을 때 누구의 잘못인지 '책임 소재'를 따지기보다 '해결책'을 찾는 데 집중한다." },
+            { id: 19, cat: 'D', text: "서로의 이해관계가 얽힌 복잡한 문제 상황에서도, 내 고집을 꺾고 다양한 대안을 수용할 수 있다." },
+            { id: 20, cat: 'D', text: "갈등 상황이 해결된 후에는 뒤끝을 남기지 않고, 이전과 같이 원만하게 협업 관계를 유지한다." }
+        ];
+
+        const OPTIONS = [
+            { value: 5, label: "매우 그렇다" },
+            { value: 4, label: "그렇다" },
+            { value: 3, label: "보통이다" },
+            { value: 2, label: "그렇지 않다" },
+            { value: 1, label: "매우 그렇지 않다" }
+        ];
+
+        const CATEGORY_NAMES = {
+            'A': '소통 및 경청',
+            'B': '상호 존중/신뢰',
+            'C': '목표 공유/책임',
+            'D': '갈등 관리/해결'
+        };
+
+        const COACHING_DATA = {
+            'A': {
+                strength: "경청과 명확한 의사전달 능력이 뛰어납니다. 타인의 의견을 잘 수용하며 동료들과의 오해를 최소화하여 원활한 업무 흐름을 주도하고 있습니다.",
+                weakness: "소통 과정에서 자신의 의도 전달이 다소 불명확하거나, 타인의 의견에 무의식적으로 방어적인 태도를 보일 수 있습니다. 명확하고 개방적인 소통 채널 확보가 필요합니다.",
+                actions: [
+                    "회의 시작 전, 내가 전달할 핵심 안건 3가지를 미리 키워드로 적어보기",
+                    "상대방의 말을 끊지 않고 끝까지 들은 후, 내 언어로 요약해서 다시 묻기 (\"~라는 말씀이시죠?\")",
+                    "거절이나 반대 의견을 내야 할 때는 'No'라는 단어 대신 현실적인 대안을 함께 제시하기"
+                ]
+            },
+            'B': {
+                strength: "동료의 다양성을 존중하고 팀 내 심리적 안전감을 형성하는 데 탁월합니다. 팀원들이 눈치 보지 않고 아이디어를 낼 수 있는 든든한 기반이 되어줍니다.",
+                weakness: "업무의 완성도를 쫓다 보면 무의식적으로 동료의 실수에 예민하게 반응하거나 날카로운 피드백을 줄 수 있습니다. 신뢰 구축을 위한 부드러운 접근이 권장됩니다.",
+                actions: [
+                    "피드백 시 '사람'이 아닌 '문제 상황'을 주어로 말하기 (\"네가 틀렸어\" -> \"이 부분에 오류가 있네\")",
+                    "하루에 한 번 이상, 동료의 작고 구체적인 기여나 도움에 대해 소리 내어 감사 표현하기",
+                    "나와 업무 스타일이 정반대인 동료를 관찰하고, 그 사람만의 장점 1가지 찾아보기"
+                ]
+            },
+            'C': {
+                strength: "조직의 목표를 명확히 이해하고 강한 책임감으로 헌신합니다. 자신의 업무가 타인에게 미치는 영향을 고려하여 톱니바퀴처럼 완벽하게 협력합니다.",
+                weakness: "개인의 성과나 당면한 업무에 몰두하느라, 전체적인 팀의 목표나 동료와의 시너지 창출 기회를 놓칠 수 있습니다. 시야를 넓히는 연습이 필요합니다.",
+                actions: [
+                    "매주 월요일 아침, 내 이번 주 핵심 업무가 '팀의 목표'에 어떻게 기여하는지 한 문장으로 정리해보기",
+                    "내 업무 지연이 예상될 때, 다음 담당자에게 최소 24시간 전에 미리 상황 공유하기",
+                    "내 일이 빨리 끝났을 때, 옆 동료에게 \"제가 가볍게 도와드릴 수 있는 일이 있을까요?\" 묻기"
+                ]
+            },
+            'D': {
+                strength: "이견이나 갈등 상황에서도 감정을 배제하고 건설적인 타협점을 잘 도출합니다. 위기 상황에서 오히려 조직을 단단하게 만드는 해결사 역할을 합니다.",
+                weakness: "의견 대립 자체를 피하려고 무조건 양보하거나, 반대로 자신의 주장을 관철시키기 위해 다소 감정적으로 대응할 수 있습니다. 객관적 타협의 기술이 요구됩니다.",
+                actions: [
+                    "의견 충돌로 감정이 올라올 때, 즉시 반박하지 않고 마음속으로 심호흡 3번 한 뒤 말하기",
+                    "문제가 터졌을 때 '누구의 잘못인가'를 따지기보다 '어떻게 해결할 것인가'를 최우선 안건으로 삼기",
+                    "갈등 상황이 마무리된 후, 이견을 보였던 동료에게 먼저 가벼운 티타임(커피) 제안하여 관계 환기하기"
+                ]
+            }
+        };
+
+        // 공통 UI 요소: 은은한 배경 장식
+        const BackgroundDeco = () => (
+            <div className="absolute top-0 right-0 -mr-20 -mt-20 w-80 h-80 rounded-full border-[30px] border-blue-50/60 pointer-events-none bg-shape z-0"></div>
+        );
+
+        const App = () => {
+            const [step, setStep] = useState('intro'); // intro, survey, loading, result
+            const [userName, setUserName] = useState('');
+            const [answers, setAnswers] = useState({}); // { 1: 5, 2: 4, ... }
+            const [currentQIndex, setCurrentQIndex] = useState(0);
+            const [shuffledQuestions, setShuffledQuestions] = useState([]);
+
+            // 단계 전환 헬퍼
+            const startSurvey = (name) => {
+                if (!name.trim()) return;
+                setUserName(name);
+                
+                const shuffled = [...QUESTIONS];
+                for (let i = shuffled.length - 1; i > 0; i--) {
+                    const j = Math.floor(Math.random() * (i + 1));
+                    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+                }
+                setShuffledQuestions(shuffled);
+                
+                setStep('survey');
+            };
+
+            const finishSurvey = () => {
+                setStep('loading');
+                setTimeout(() => setStep('result'), 2500); // 2.5초 후 결과 화면
+            };
+
+            return (
+                <div className="app-wrapper bg-white shadow-xl relative text-slate-800">
+                    <BackgroundDeco />
+                    <div className="w-full h-full relative z-10 overflow-y-auto hide-scrollbar flex flex-col">
+                        {step === 'intro' && <IntroScreen onStart={startSurvey} />}
+                        {step === 'survey' && (
+                            <SurveyScreen 
+                                questions={shuffledQuestions}
+                                currentQIndex={currentQIndex} 
+                                setCurrentQIndex={setCurrentQIndex}
+                                answers={answers}
+                                setAnswers={setAnswers}
+                                onFinish={finishSurvey}
+                            />
+                        )}
+                        {step === 'loading' && <LoadingScreen />}
+                        {step === 'result' && <ResultScreen userName={userName} answers={answers} />}
+                    </div>
+                </div>
+            );
+        };
+
+        const IntroScreen = ({ onStart }) => {
+            const [name, setName] = useState('');
+
+            const handleStart = () => {
+                if(name.trim() === '') {
+                    // alert 대신 커스텀 경고 처리(UX 측면에서 흔들림 애니메이션 등 추가 가능하지만 심플하게 진행)
+                    return;
+                }
+                onStart(name);
+            };
+
+            return (
+                <div className="flex flex-col h-full px-8 py-12 justify-between">
+                    <div className="mt-12">
+                        <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-blue-50 text-blue-600 font-bold text-xs tracking-wider mb-6">
+                            <i className="ri-team-fill"></i> COLLABORATION TEST
+                        </div>
+                        <h1 className="text-3xl font-extrabold text-slate-900 leading-tight mb-4">
+                            나의 <span className="text-blue-600">협업 역량</span>은<br/>어느 수준일까요?
+                        </h1>
+                        <p className="text-slate-500 text-sm leading-relaxed mb-10">
+                            총 20개의 문항을 통해 소통, 존중, 목표 공유, 갈등 관리 능력을 다각도로 분석해 드립니다.<br/>가장 솔직한 나의 모습을 선택해 주세요.
+                        </p>
+
+                        <div className="space-y-3">
+                            <label className="text-sm font-bold text-slate-700">이름 또는 닉네임</label>
+                            <input 
+                                type="text" 
+                                value={name}
+                                onChange={(e) => setName(e.target.value)}
+                                onKeyDown={(e) => e.key === 'Enter' && handleStart()}
+                                placeholder="이름을 입력해주세요"
+                                className="w-full px-5 py-4 rounded-xl bg-slate-50 border border-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500 transition-all font-medium"
+                            />
+                        </div>
+                    </div>
+                    
+                    <button 
+                        onClick={handleStart}
+                        disabled={!name.trim()}
+                        className={`w-full py-5 rounded-2xl font-bold text-lg transition-all flex justify-center items-center gap-2 ${
+                            name.trim() 
+                            ? 'bg-slate-900 text-white shadow-[0_8px_30px_rgba(0,0,0,0.15)] hover:bg-slate-800 active:scale-95' 
+                            : 'bg-slate-200 text-slate-400 cursor-not-allowed'
+                        }`}
+                    >
+                        진단 시작하기 <i className="ri-arrow-right-line"></i>
+                    </button>
+                </div>
+            );
+        };
+
+        const SurveyScreen = ({ questions, currentQIndex, setCurrentQIndex, answers, setAnswers, onFinish }) => {
+            const question = questions[currentQIndex];
+            const progress = ((currentQIndex + 1) / questions.length) * 100;
+
+            const handleAnswer = (val) => {
+                const newAnswers = { ...answers, [question.id]: val };
+                setAnswers(newAnswers);
+                
+                // 약간의 지연 후 다음 문항으로 자동 이동 (UX)
+                setTimeout(() => {
+                    if (currentQIndex < questions.length - 1) {
+                        setCurrentQIndex(currentQIndex + 1);
+                    } else {
+                        onFinish();
+                    }
+                }, 300);
+            };
+
+            const goBack = () => {
+                if (currentQIndex > 0) {
+                    setCurrentQIndex(currentQIndex - 1);
+                }
+            };
+
+            return (
+                <div className="flex flex-col h-full bg-white relative z-10">
+                    {/* 상단 프로그레스 바 & 뒤로가기 */}
+                    <div className="px-6 py-5 flex items-center justify-between border-b border-slate-100">
+                        <button onClick={goBack} className={`text-slate-400 p-2 -ml-2 hover:text-slate-800 transition-colors ${currentQIndex === 0 ? 'invisible' : ''}`}>
+                            <i className="ri-arrow-left-s-line text-2xl"></i>
+                        </button>
+                        <div className="text-xs font-bold text-blue-600 bg-blue-50 px-3 py-1 rounded-full">
+                            {currentQIndex + 1} <span className="text-blue-300">/ {questions.length}</span>
+                        </div>
+                    </div>
+                    <div className="w-full bg-slate-100 h-1.5">
+                        <div className="bg-blue-600 h-1.5 transition-all duration-300 ease-out" style={{ width: `${progress}%` }}></div>
+                    </div>
+
+                    {/* 문항 영역 */}
+                    <div className="px-8 pt-10 pb-6 flex-1 flex flex-col">
+                        <div className="text-sm font-bold text-slate-400 mb-4 tracking-wider">
+                            Q{currentQIndex + 1}
+                        </div>
+                        <h2 className="text-xl font-bold text-slate-800 leading-relaxed mb-10 break-keep">
+                            {question.text}
+                        </h2>
+
+                        {/* 세로형 텍스트 버튼 (선택하신 버전 2 스타일) */}
+                        <div className="space-y-3 mt-auto mb-6">
+                            {OPTIONS.map((opt) => {
+                                const isSelected = answers[question.id] === opt.value;
+                                return (
+                                    <button
+                                        key={opt.value}
+                                        onClick={() => handleAnswer(opt.value)}
+                                        className={`w-full py-4 px-6 rounded-xl border text-left font-medium text-[15px] transition-all flex items-center justify-between ${
+                                            isSelected 
+                                            ? 'border-blue-600 bg-blue-50 text-blue-700 shadow-sm' 
+                                            : 'border-slate-200 text-slate-600 hover:border-slate-300 hover:bg-slate-50'
+                                        }`}
+                                    >
+                                        <span>{opt.label}</span>
+                                        {/* 선택된 항목에 체크 아이콘 표시 */}
+                                        <div className={`w-5 h-5 rounded-full flex items-center justify-center border transition-colors ${isSelected ? 'border-blue-600 bg-blue-600 text-white' : 'border-slate-300'}`}>
+                                            {isSelected && <i className="ri-check-line text-sm"></i>}
+                                        </div>
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        const LoadingScreen = () => {
+            const [textIdx, setTextIdx] = useState(0);
+            const loadingTexts = [
+                "응답 데이터를 수집하고 있습니다...",
+                "영역별 다각도 분석을 진행 중입니다...",
+                "AI 맞춤형 피드백을 생성하고 있습니다..."
+            ];
+
+            useEffect(() => {
+                const interval = setInterval(() => {
+                    setTextIdx(prev => (prev + 1) % loadingTexts.length);
+                }, 800);
+                return () => clearInterval(interval);
+            }, []);
+
+            return (
+                <div className="flex flex-col h-full items-center justify-center bg-white px-8 text-center">
+                    <div className="w-20 h-20 mb-8 relative">
+                        <div className="absolute inset-0 border-4 border-slate-100 rounded-full"></div>
+                        <div className="absolute inset-0 border-4 border-blue-600 rounded-full border-t-transparent animate-spin"></div>
+                        <i className="ri-brain-line absolute inset-0 flex items-center justify-center text-2xl text-blue-600"></i>
+                    </div>
+                    <h3 className="text-xl font-bold text-slate-800 mb-2">분석 중...</h3>
+                    <p className="text-slate-500 text-sm h-6 transition-all">{loadingTexts[textIdx]}</p>
+                </div>
+            );
+        };
+
+        const ResultScreen = ({ userName, answers }) => {
+            const contentRef = useRef(null);
+
+            // 1. 점수 계산 로직
+            const calculateScores = () => {
+                let totalScore = 0;
+                let catScores = { A: 0, B: 0, C: 0, D: 0 };
+
+                QUESTIONS.forEach(q => {
+                    const score = answers[q.id] || 0;
+                    totalScore += score;
+                    catScores[q.cat] += score;
+                });
+
+                // 카테고리별 최대 점수는 25점 (5문항 * 5점). 이를 100점 만점으로 환산
+                let catPercentages = {
+                    A: catScores.A * 4,
+                    B: catScores.B * 4,
+                    C: catScores.C * 4,
+                    D: catScores.D * 4
+                };
+
+                return { totalScore, catPercentages };
+            };
+
+            const { totalScore, catPercentages } = calculateScores();
+
+            // 2. 등급(Level) 판별
+            const getLevelInfo = (score) => {
+                if (score >= 81) return { title: 'Blue (최상)', color: 'text-blue-500', bg: 'bg-blue-50', icon: 'ri-vip-crown-fill', badge: 'bg-blue-500', desc: '협업의 롤모델 수준. 팀의 시너지를 이끄는 핵심 인재입니다.' };
+                if (score >= 61) return { title: 'Green (우수)', color: 'text-emerald-500', bg: 'bg-emerald-50', icon: 'ri-leaf-fill', badge: 'bg-emerald-500', desc: '훌륭한 협업 능력을 보유하고 있으며, 조직 성과에 크게 기여합니다.' };
+                if (score >= 41) return { title: 'Amber (주의)', color: 'text-amber-500', bg: 'bg-amber-50', icon: 'ri-error-warning-fill', badge: 'bg-amber-500', desc: '협업의 중요성은 인지하나, 실제 상황 적용에 일부 보완이 필요합니다.' };
+                return { title: 'Red (위험)', color: 'text-rose-500', bg: 'bg-rose-50', icon: 'ri-alert-fill', badge: 'bg-rose-500', desc: '본인 위주의 업무 방식이 강합니다. 협업 태도에 근본적인 변화가 요구됩니다.' };
+            };
+            const level = getLevelInfo(totalScore);
+
+            // 3. 강점/보완점 카테고리 도출
+            const sortedCats = Object.entries(catPercentages).sort((a, b) => b[1] - a[1]);
+            const strongestCat = sortedCats[0][0];
+            const weakestCat = sortedCats[3][0];
+
+            // PDF 다운로드 기능
+            const handleDownloadPdf = () => {
+                const element = contentRef.current;
+                // PDF 옵션 설정
+                const opt = {
+                    margin:       [10, 0, 10, 0], // top, left, bottom, right
+                    filename:     `${userName}님의_협업역량진단결과.pdf`,
+                    image:        { type: 'jpeg', quality: 0.98 },
+                    html2canvas:  { scale: 2, useCORS: true, scrollY: 0 },
+                    jsPDF:        { unit: 'mm', format: 'a4', orientation: 'portrait' }
+                };
+                
+                // 임시로 다운로드 버튼 숨기기 (PDF에 안나오게)
+                const btn = document.getElementById('pdf-btn');
+                if(btn) btn.style.display = 'none';
+                
+                html2pdf().set(opt).from(element).save().then(() => {
+                    if(btn) btn.style.display = 'flex';
+                });
+            };
+
+            return (
+                <div className="flex-1 flex flex-col relative">
+                    <div ref={contentRef} className="bg-white pb-10">
+                        <div className="px-6 pt-10 pb-6 relative z-10">
+                            {/* 상단 헤더 */}
+                            <div className="mb-8 text-center">
+                                <p className="text-xs font-bold text-slate-400 tracking-widest mb-2 uppercase">Diagnosis Report</p>
+                                <h2 className="text-2xl font-extrabold text-slate-800 break-keep leading-tight">
+                                    <span className="text-blue-600">{userName}</span> 님의 진단 결과
+                                </h2>
+                            </div>
+
+                            <div className="bg-white rounded-2xl p-6 border border-slate-100 shadow-[0_8px_30px_rgba(0,0,0,0.04)] mb-8 flex flex-col items-center">
+                                <div className={`w-16 h-16 rounded-full ${level.bg} ${level.color} flex items-center justify-center text-3xl mb-3`}>
+                                    <i className={level.icon}></i>
+                                </div>
+                                <div className="text-4xl font-extrabold text-slate-800 mb-2">
+                                    {totalScore}<span className="text-xl font-medium text-slate-400"> / 100</span>
+                                </div>
+                                <div className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full ${level.bg} ${level.color} font-bold text-sm mb-3`}>
+                                    <div className={`w-2 h-2 rounded-full ${level.badge}`}></div> {level.title}
+                                </div>
+                                <p className="text-slate-500 text-sm text-center font-medium leading-relaxed break-keep px-2">
+                                    {level.desc}
+                                </p>
+                            </div>
+
+                            <div className="mb-10">
+                                <h3 className="text-lg font-bold text-slate-800 mb-5 flex items-center gap-2">
+                                    <i className="ri-bar-chart-horizontal-line text-blue-600"></i> 영역별 상세 분석
+                                </h3>
+                                <div className="space-y-4">
+                                    {Object.entries(catPercentages).map(([cat, score]) => {
+                                        // 최고점수는 파란색, 최저점수는 회색/주황색 등 시각적 차별화
+                                        let barColor = 'bg-slate-700'; 
+                                        if (cat === strongestCat) barColor = 'bg-blue-500';
+                                        if (cat === weakestCat) barColor = 'bg-amber-400';
+
+                                        return (
+                                            <div key={cat}>
+                                                <div className="flex justify-between text-[13px] font-bold mb-1.5">
+                                                    <span className="text-slate-600">{CATEGORY_NAMES[cat]}</span>
+                                                    <span className="text-slate-800">{score}점</span>
+                                                </div>
+                                                <div className="w-full bg-slate-100 rounded-full h-2.5 overflow-hidden">
+                                                    <div className={`${barColor} h-2.5 rounded-full transition-all duration-1000 ease-out`} style={{ width: `${score}%` }}></div>
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+
+                            <div className="space-y-4 mb-6">
+                                {/* 강점 피드백 */}
+                                <div className="p-5 rounded-xl bg-blue-50 border border-blue-100">
+                                    <div className="flex items-center gap-2 text-blue-700 font-bold mb-3 text-[15px]">
+                                        <i className="ri-thumb-up-fill"></i> 가장 빛나는 강점
+                                    </div>
+                                    <p className="text-[14px] text-slate-700 leading-relaxed break-keep">
+                                        <strong className="text-blue-700">'{CATEGORY_NAMES[strongestCat]}'</strong> 역량이 가장 돋보입니다. {COACHING_DATA[strongestCat].strength}
+                                    </p>
+                                </div>
+                                
+                                {/* AI 성장 코칭 (보완점 + 액션 아이템) */}
+                                <div className="p-5 rounded-xl bg-slate-50 border border-slate-200">
+                                    <div className="flex items-center gap-2 text-slate-800 font-bold mb-3 text-[15px]">
+                                        <i className="ri-lightbulb-flash-fill text-amber-500"></i> AI 성장 코칭
+                                    </div>
+                                    <p className="text-[14px] text-slate-600 leading-relaxed break-keep mb-4">
+                                        상대적으로 <strong className="text-slate-800">'{CATEGORY_NAMES[weakestCat]}'</strong> 역량의 보완이 권장됩니다. {COACHING_DATA[weakestCat].weakness}
+                                    </p>
+                                    
+                                    {/* Action Items 추천 3가지 */}
+                                    <div className="bg-white rounded-lg p-4 border border-slate-100 shadow-sm">
+                                        <p className="text-xs font-bold text-slate-400 mb-3 uppercase tracking-wide">Action Items</p>
+                                        <ul className="space-y-3">
+                                            {COACHING_DATA[weakestCat].actions.map((action, idx) => (
+                                                <li key={idx} className="flex gap-2.5 text-[13.5px] text-slate-700 leading-snug break-keep">
+                                                    <span className="text-blue-500 font-bold shrink-0">{idx + 1}.</span>
+                                                    <span>{action}</span>
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    {/* 다운로드 버튼 (PDF에는 출력되지 않도록 분리) */}
+                    <div className="px-6 pb-8 bg-white mt-auto rounded-b-2xl z-20">
+                        <button 
+                            id="pdf-btn"
+                            onClick={handleDownloadPdf}
+                            className="w-full font-bold text-[15px] py-4 rounded-xl transition-all bg-slate-900 text-white shadow-lg shadow-slate-900/20 hover:bg-slate-800 active:scale-95 flex justify-center items-center gap-2"
+                        >
+                            <i className="ri-download-2-line"></i> 결과 리포트 PDF 저장
+                        </button>
+                    </div>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
